@@ -22,14 +22,24 @@ function shiftYm(ym, n){ const [y, m] = ym.split('-').map(Number); const d = new
 const daysUntil = ds => dayDiff(todayStr(), ds);
 
 /* ---------- trabajo ---------- */
-// ¿Qué es ese día? 'office' | 'remote' | 'off' (vacaciones/festivo) | null (no se trabaja)
-function workStatus(work, overrides, ds){
+// Vacaciones y festivos: [{id, kind:'vac'|'fest', from, to?, name}]
+function offOn(off, ds){ return (off || []).find(o => o && ds >= o.from && ds <= (o.to || o.from)) || null; }
+// ¿Qué es ese día? 'office' | 'remote' | 'off' (libre puntual) | 'vac' | 'fest' | null (no se trabaja)
+function workStatus(work, overrides, ds, off){
   if (overrides && overrides[ds]) return overrides[ds];
   const wd = weekday(ds);
   if (!work || !(work.days || []).includes(wd)) return null;
+  const o = offOn(off, ds); if (o) return o.kind === 'fest' ? 'fest' : 'vac';
   return (work.remote || []).includes(wd) ? 'remote' : 'office';
 }
-const NEXT_WORK = {office:'remote', remote:'off', off:'office'};
+// Al tocar un día se va rotando; el primero de la lista es lo que sería sin tocarlo
+function nextWork(cur, base){
+  const seq = base === 'vac' || base === 'fest' ? [base, 'office', 'remote'] : base ? ['office', 'remote', 'off'] : [null, 'office', 'remote'];
+  const i = seq.indexOf(cur ?? null);
+  return seq[(i + 1) % seq.length];
+}
+// ¿Día sin trabajo? (para estudiar más)
+const isFreeDay = w => !w || w === 'off' || w === 'vac' || w === 'fest';
 
 /* ---------- eventos ---------- */
 // Eventos que caen en un día (los semanales se repiten el mismo día de la semana desde su fecha)
@@ -82,12 +92,12 @@ function streak(h, log, today){
 
 /* ---------- plan de estudio ----------
    Reparte los temas pendientes de cada examen entre hoy y el día antes del examen.
-   - Bloques por día: entre semana `weekday`, fin de semana `weekend` (las tardes, después del trabajo).
+   - Bloques por día: días de trabajo `weekday`, días libres `weekend` (fin de semana, vacaciones, festivos; `free(ds)` dice cuáles).
    - El día antes de cada examen se reserva un bloque de repaso de ese examen.
    - Cada bloque va al examen más "apretado": el que más temas tiene por bloque disponible hasta su fecha. */
 function studyPlan(exams, opts){
   const o = Object.assign({today: todayStr(), weekday: 2, weekend: 3, lead: 21, pace: true}, opts || {});
-  const cap = ds => (weekday(ds) >= 5 ? o.weekend : o.weekday);
+  const cap = ds => ((o.free ? o.free(ds) : weekday(ds) >= 5) ? o.weekend : o.weekday);
   const list = (exams || []).filter(x => x.kind !== 'entrega' || (x.topics || []).length).filter(x => isDate(x.date) && x.date > o.today)
     .map(x => ({id: x.id, date: x.date, start: addDays(x.date, -o.lead), left: (x.topics || []).filter(t => !t.done).map(t => t.id), review: x.review !== false && (x.topics || []).length > 0}))
     .sort((a, b) => a.date < b.date ? -1 : 1);
@@ -129,6 +139,29 @@ function studyPlan(exams, opts){
   return {days, missing};
 }
 
+
+/* ---------- retos ----------
+   Un reto dura `days` días desde `start`. `isDone(ds)` dice si ese día se cumplió.
+   Medalla al terminar: oro (todos), plata (80 %), bronce (60 %). */
+function challengeStats(ch, isDone, today){
+  const end = addDays(ch.start, ch.days - 1);
+  const status = today < ch.start ? 'upcoming' : today > end ? 'finished' : 'active';
+  let done = 0, best = 0, run = 0;
+  for (let i = 0; i < ch.days; i++){
+    const d = addDays(ch.start, i); if (d > today) break;
+    if (isDone(d)){ done++; run++; if (run > best) best = run; } else run = 0;
+  }
+  let streak = 0, d = today > end ? end : today;
+  if (d >= ch.start && !isDone(d) && d === today) d = addDays(d, -1);
+  while (d >= ch.start && isDone(d)){ streak++; d = addDays(d, -1); }
+  const elapsed = status === 'upcoming' ? 0 : Math.min(ch.days, dayDiff(ch.start, today) + 1);
+  const medalOf = n => n >= ch.days ? 'oro' : n >= Math.ceil(ch.days * 0.8) ? 'plata' : n >= Math.ceil(ch.days * 0.6) ? 'bronce' : null;
+  const medal = done >= ch.days ? 'oro' : status === 'finished' ? medalOf(done) : null;
+  // lo mejor que aún puede conseguir
+  const reachable = status === 'finished' ? medal : medalOf(done + (ch.days - elapsed) + (status === 'active' && !isDone(today) ? 1 : 0));
+  return {status, end, done, elapsed, streak, best, medal, reachable, left: Math.max(0, dayDiff(today, end))};
+}
+
 /* ---------- calendario del iPhone (.ics) ---------- */
 const icsEsc = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const icsDate = ds => ds.replace(/-/g, '');
@@ -156,4 +189,4 @@ function buildIcs(items, stamp){
   return L.map(icsFold).join('\r\n') + '\r\n';
 }
 
-if (typeof module !== 'undefined') module.exports = {pad, dstr, setNow, todayStr, addDays, dayDiff, weekday, weekStart, isDate, isTime, toMin, daysIn, shiftYm, daysUntil, workStatus, NEXT_WORK, occursOn, eventsOn, gymOrder, rotationOf, nextRotation, weekCounts, habitDone, streak, studyPlan, buildIcs};
+if (typeof module !== 'undefined') module.exports = {pad, dstr, setNow, todayStr, addDays, dayDiff, weekday, weekStart, isDate, isTime, toMin, daysIn, shiftYm, daysUntil, offOn, workStatus, nextWork, isFreeDay, occursOn, eventsOn, gymOrder, rotationOf, nextRotation, weekCounts, habitDone, streak, studyPlan, challengeStats, buildIcs};

@@ -28,8 +28,10 @@ const CATS = {
 };
 const STUDY_C = 'var(--s4)';
 const WD = ['L','M','X','J','V','S','D'];
-const WORK_TXT = {office:'Oficina', remote:'Teletrabajo', off:'Libre'};
-const WORK_EMO = {office:'🏢', remote:'🏠', off:'🌴'};
+const WORK_TXT = {office:'Oficina', remote:'Teletrabajo', off:'Libre', vac:'Vacaciones', fest:'Festivo'};
+const WORK_EMO = {office:'🏢', remote:'🏠', off:'☕', vac:'🌴', fest:'🎉'};
+const MEDAL = {oro:'🥇', plata:'🥈', bronce:'🥉'};
+const MEDAL_TXT = {oro:'Oro', plata:'Plata', bronce:'Bronce'};
 const GYM_TXT = {gym:'Gym', run:'Running / cardio', padel:'Pádel'};
 const GYM_EMO = {gym:'🏋️', run:'🏃', padel:'🎾'};
 const IC = {
@@ -71,7 +73,16 @@ function defaults(){
       {id:'e4', subject:'Metodologías ágiles', kind:'examen', date:'2027-01-14', topics:[]},
     ],
     events:[], work:{}, gym:[], hlog:{},
+    off: defaultOff(), challenges:[], reviews:{},
   };
+}
+// festivos nacionales que caen en días de trabajo estos meses (los demás se añaden en Ajustes)
+function defaultOff(){
+  return [
+    {id:'f1', kind:'fest', from:'2026-12-25', name:'Navidad'},
+    {id:'f2', kind:'fest', from:'2027-01-01', name:'Año Nuevo'},
+    {id:'f3', kind:'fest', from:'2027-01-06', name:'Reyes'},
+  ];
 }
 const num = (v, d = 0) => typeof v === 'number' && isFinite(v) ? v : d;
 // Normaliza (y sanea) los datos: sirve al cargar y al restaurar una copia
@@ -94,7 +105,7 @@ function norm(j){
     exams: (Array.isArray(j.exams) ? j.exams : d.exams).filter(x => x && isDate(x.date)).slice(0, 200).map(x => ({
       id: txt(x.id, 30) || uid(), subject: txt(x.subject, 60) || 'Asignatura', kind: x.kind === 'entrega' ? 'entrega' : 'examen', date: x.date,
       time: isTime(x.time) ? x.time : undefined, place: txt(x.place, 60) || undefined,
-      topics: (Array.isArray(x.topics) ? x.topics : []).filter(t => t && typeof t === 'object').slice(0, 80).map(t => ({id: txt(t.id, 30) || uid(), name: txt(t.name, 80) || 'Tema', done: !!t.done})),
+      topics: (Array.isArray(x.topics) ? x.topics : []).filter(t => t && typeof t === 'object').slice(0, 80).map(t => ({id: txt(t.id, 30) || uid(), name: txt(t.name, 80) || 'Tema', done: !!t.done, doneAt: t.done && isDate(t.doneAt) ? t.doneAt : undefined})),
       grade: typeof x.grade === 'number' && isFinite(x.grade) ? Math.min(10, Math.max(0, x.grade)) : undefined, review: x.review === false ? false : undefined})),
     events: (Array.isArray(j.events) ? j.events : []).filter(e => e && isDate(e.date)).slice(0, 3000).map(e => ({
       id: txt(e.id, 30) || uid(), title: txt(e.title, 80) || 'Evento', cat: e.cat in CATS ? e.cat : 'personal', date: e.date,
@@ -102,8 +113,15 @@ function norm(j){
       repeat: e.repeat === 'weekly' ? 'weekly' : undefined, until: isDate(e.until) ? e.until : undefined, skip: Array.isArray(e.skip) ? e.skip.filter(isDate) : undefined,
       place: txt(e.place, 60) || undefined, note: txt(e.note, 200) || undefined, done: Array.isArray(e.done) ? e.done.filter(isDate) : undefined})),
     work: {}, gym: [], hlog: {},
+    off: (Array.isArray(j.off) ? j.off : d.off).filter(o => o && isDate(o.from)).slice(0, 200).map(o => ({
+      id: txt(o.id, 30) || uid(), kind: o.kind === 'fest' ? 'fest' : 'vac', from: o.from, to: isDate(o.to) && o.to > o.from ? o.to : undefined, name: txt(o.name, 40) || undefined})),
+    challenges: (Array.isArray(j.challenges) ? j.challenges : []).filter(c => c && isDate(c.start)).slice(0, 100).map(c => ({
+      id: txt(c.id, 30) || uid(), name: txt(c.name, 40) || 'Reto', emoji: txt(c.emoji, 16) || '🏆', days: Math.min(60, Math.max(3, Math.round(num(c.days, 30)))), start: c.start,
+      link: txt(c.link, 30) || undefined, log: Array.isArray(c.log) ? [...new Set(c.log.filter(isDate))].slice(0, 400) : []})),
+    reviews: {},
   };
-  if (j.work && typeof j.work === 'object') for (const [k, v] of Object.entries(j.work)) if (isDate(k) && ['office','remote','off'].includes(v)) out.work[k] = v;
+  if (j.reviews && typeof j.reviews === 'object') for (const [k, v] of Object.entries(j.reviews)) if (isDate(k) && v && typeof v === 'object') out.reviews[k] = {note: txt(v.note, 300) || undefined, seen: !!v.seen};
+  if (j.work && typeof j.work === 'object') for (const [k, v] of Object.entries(j.work)) if (isDate(k) && ['office','remote','off','vac','fest'].includes(v)) out.work[k] = v;
   if (Array.isArray(j.gym)) out.gym = j.gym.filter(x => x && isDate(x.date) && x.type in GYM_TXT).slice(-3000).map(x => ({id: txt(x.id, 30) || uid(), date: x.date, type: x.type, rot: Number.isInteger(x.rot) ? x.rot : undefined, ts: num(x.ts)}));
   if (j.hlog && typeof j.hlog === 'object') for (const [k, v] of Object.entries(j.hlog)) if (isDate(k) && v && typeof v === 'object'){
     const o = {}; for (const [h, x] of Object.entries(v)) if (typeof x === 'number' && isFinite(x)) o[txt(h, 30)] = Math.min(10000, Math.max(0, x)); out.hlog[k] = o;
@@ -118,9 +136,12 @@ const S = {tab:'hoy', calMode:'week', ref: todayStr(), sel: todayStr()};
 const st = () => D.settings;
 const examById = id => D.exams.find(x => x.id === id);
 const habitById = id => st().habits.find(h => h.id === id);
-const plan = () => studyPlan(D.exams, {today: todayStr(), weekday: st().study.weekday, weekend: st().study.weekend, lead: st().study.lead});
+const plan = () => studyPlan(D.exams, {today: todayStr(), weekday: st().study.weekday, weekend: st().study.weekend, lead: st().study.lead, free: ds => isFreeDay(wstat(ds))});
 const topicName = (x, tid) => ((x.topics || []).find(t => t.id === tid) || {}).name || 'Tema';
-const wstat = ds => workStatus(st().work, D.work, ds);
+const wstat = ds => workStatus(st().work, D.work, ds, D.off);
+const wbase = ds => workStatus(st().work, {}, ds, D.off);
+const offName = ds => { const o = offOn(D.off, ds); return o ? (o.name || (o.kind === 'fest' ? 'Festivo' : 'Vacaciones')) : ''; };
+const wLabel = (w, ds) => (w === 'vac' || w === 'fest') && offName(ds) && offName(ds) !== WORK_TXT[w] ? `${WORK_TXT[w]} · ${offName(ds)}` : WORK_TXT[w];
 const upcoming = () => D.exams.filter(x => daysUntil(x.date) >= 0).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || '99') < (b.time || '99') ? -1 : 1);
 
 /* =================== agenda de un día =================== */
@@ -228,11 +249,15 @@ function agendaCard(ds, title){
 function viewHoy(){
   const t = todayStr(), w = wstat(t);
   let h = examHero();
-  if (w) h += `<button class="wchip" data-act="worktoggle" data-date="${t}"><span>${WORK_EMO[w]}</span><b>${WORK_TXT[w]}${w !== 'off' ? ` · ${hm(st().work.start)}–${hm(st().work.end)}` : ''}</b><small>Cambiar</small></button>`;
+  if (w) h += `<button class="wchip" data-act="worktoggle" data-date="${t}"><span>${WORK_EMO[w]}</span><b>${esc(wLabel(w, t))}${w === 'office' || w === 'remote' ? ` · ${hm(st().work.start)}–${hm(st().work.end)}` : ''}</b><small>Cambiar</small></button>`;
+  h += reviewPrompt();
+  const goal = (D.reviews[addDays(weekStart(t), -7)] || {}).note;
+  if (goal) h += `<div class="wgoal"><span>🎯</span><span class="mid"><small>Tu propósito esta semana</small><b>${esc(goal)}</b></span></div>`;
   h += agendaCard(t, '📅 Tu día');
   h += studyCard(t);
   h += gymCard(true);
   h += habitsCard(t);
+  h += challengesCard(t);
   // próximos 7 días
   const rows = [];
   for (let i = 1; i <= 7; i++){
@@ -259,7 +284,7 @@ function viewCal(){
     for (let i = 0; i < 7; i++){
       const d = addDays(ws, i), its = dayItems(d), w = wstat(d), sp = (p.days[d] || []).length, isT = d === todayStr();
       h += `<section class="card wday ${isT ? 'tod' : ''} ${d < todayStr() ? 'past' : ''}"><div class="wdh"><b>${esc(cap(fmt(d, {weekday:'long'})))} <span>${+d.slice(8)}</span></b>
-        ${w ? `<button class="wtag ${w}" data-act="worktoggle" data-date="${d}">${WORK_EMO[w]} ${WORK_TXT[w]}</button>` : ''}
+        ${w ? `<button class="wtag ${w}" data-act="worktoggle" data-date="${d}">${WORK_EMO[w]} ${esc(wLabel(w, d))}</button>` : ''}
         <button class="addd" data-act="newev" data-date="${d}" aria-label="Añadir">${IC.plus}</button></div>
         ${its.filter(x => x.k !== 'work').map(it => itemRow(it, d)).join('')}
         ${sp ? `<button class="ag" data-act="studyday" data-date="${d}" style="--c:${STUDY_C}"><span class="agt">Tarde</span><i></i><span class="agm"><b>📚 Estudio · ${sp} bloque${sp === 1 ? '' : 's'}</b><small>${esc([...new Set((p.days[d] || []).map(x => (examById(x.exam) || {}).subject))].join(', '))}</small></span></button>` : ''}
@@ -274,11 +299,13 @@ function viewCal(){
   for (let k = 1; k <= n; k++){
     const d = `${ym}-${pad(k)}`, its = dayItems(d), dots = [...new Set(its.filter(x => x.k !== 'work').map(x => x.k === 'exam' ? 'exam' : x.cat))].slice(0, 3);
     const hasStudy = (p.days[d] || []).length;
-    cells += `<button class="mday ${d === todayStr() ? 'tod' : ''} ${d === S.sel ? 'on' : ''} ${its.some(x => x.k === 'exam') ? 'ex' : ''}" data-act="selday" data-date="${d}"><b>${k}</b><span>${dots.map(c => `<i style="background:${c === 'exam' ? 'var(--bad)' : CATS[c].c}"></i>`).join('')}${hasStudy ? `<i style="background:${STUDY_C}"></i>` : ''}</span></button>`;
+    const ow = offOn(D.off, d);
+    cells += `<button class="mday ${d === todayStr() ? 'tod' : ''} ${d === S.sel ? 'on' : ''} ${its.some(x => x.k === 'exam') ? 'ex' : ''} ${ow ? 'o-' + ow.kind : ''}" data-act="selday" data-date="${d}"><b>${k}</b><span>${dots.map(c => `<i style="background:${c === 'exam' ? 'var(--bad)' : CATS[c].c}"></i>`).join('')}${hasStudy ? `<i style="background:${STUDY_C}"></i>` : ''}</span></button>`;
   }
   h += `<section class="card"><div class="mhead">${WD.map(x => `<span>${x}</span>`).join('')}</div><div class="mcal">${cells}</div>
-    <div class="legend" style="margin:12px 0 0">${Object.values(CATS).map(c => `<span><i style="background:${c.c}"></i>${c.name}</span>`).join('')}<span><i style="background:var(--bad)"></i>Examen</span><span><i style="background:${STUDY_C}"></i>Estudio</span></div></section>`;
+    <div class="legend" style="margin:12px 0 0">${Object.values(CATS).map(c => `<span><i style="background:${c.c}"></i>${c.name}</span>`).join('')}<span><i style="background:var(--bad)"></i>Examen</span><span><i style="background:${STUDY_C}"></i>Estudio</span><span><i class="sq vac"></i>Vacaciones</span><span><i class="sq fest"></i>Festivo</span></div></section>`;
   if (S.sel.slice(0, 7) === ym){
+    if (offOn(D.off, S.sel)) h += `<button class="wchip" data-act="editoff" data-id="${esc(offOn(D.off, S.sel).id)}"><span>${WORK_EMO[offOn(D.off, S.sel).kind]}</span><b>${esc(offName(S.sel))}</b><small>Editar</small></button>`;
     h += agendaCard(S.sel, '📅 ' + esc(dRel(S.sel)) + (daysUntil(S.sel) > 1 || daysUntil(S.sel) < -1 ? '' : ' · ' + esc(fmt(S.sel, {day:'numeric', month:'short'}))));
     h += studyCard(S.sel);
   }
@@ -297,7 +324,7 @@ function viewEst(){
   const up = upcoming(), past = D.exams.filter(x => daysUntil(x.date) < 0).sort((a, b) => a.date < b.date ? 1 : -1);
   let h = `<div class="rowb" style="margin-bottom:12px"><button class="btn" data-act="newexam" data-k="examen">+ Examen</button><button class="btn soft" data-act="newexam" data-k="entrega">+ Entrega</button></div>`;
   h += `<div class="sec-t" style="margin-top:4px">Próximos</div>`;
-  h += up.length ? `<section class="card" style="padding:6px 14px">${up.map(examCard).join('')}</section>` : '<div class="empty"><div class="e">🎉</div>No tienes exámenes ni entregas a la vista.</div>';
+  h += up.length ? `<section class="card" style="padding:6px 14px">${up.map(examCard).join('')}</section>${up.length > 1 ? `<button class="btn soft block" data-act="icsall" style="margin:-4px 0 4px">📅 Añadir los ${up.length} al calendario del iPhone</button><p class="hint" style="margin:6px 2px 0">Con aviso el día antes y 2 horas antes de cada uno.</p>` : ''}` : '<div class="empty"><div class="e">🎉</div>No tienes exámenes ni entregas a la vista.</div>';
   // plan de estudio
   const p = plan(), t = todayStr(), days = Object.keys(p.days).sort();
   h += `<div class="sec-t">Plan de estudio</div><section class="card">`;
@@ -311,7 +338,7 @@ function viewEst(){
   h += `<div class="g3" style="margin-top:14px"><label class="field">Bloques L–V<select data-study="weekday">${[0,1,2,3,4,5,6].map(v => `<option value="${v}" ${v === st().study.weekday ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="field">Bloques S–D<select data-study="weekend">${[0,1,2,3,4,5,6,7,8].map(v => `<option value="${v}" ${v === st().study.weekend ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="field">Días antes<select data-study="lead">${[7,10,14,21,28,35,45,60].map(v => `<option value="${v}" ${v === st().study.lead ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-    <p class="hint">Un bloque es un tema (o un repaso), como máximo por día. Entre semana estudias por la tarde, después del trabajo. “Días antes”: cuándo empieza el plan de cada examen.</p></section>`;
+    <p class="hint">Un bloque es un tema (o un repaso). Los días de trabajo estudias por la tarde; los fines de semana, vacaciones y festivos cuentan como S–D. “Días antes”: cuándo empieza el plan de cada examen.</p></section>`;
   // notas
   if (past.length){
     const g = past.filter(x => typeof x.grade === 'number');
@@ -335,6 +362,7 @@ function viewHab(){
   }
   const rot = st().gym.rotation, ni = nextRotation(D.gym, rot.length, addDays(t, 1));
   h = h.replace('</section>', `<div class="ghist">${cells}</div><div class="sec-t" style="margin:14px 0 6px">Tu rotación</div>${rot.map((r, i) => `<div class="rrow ${i === ni ? 'on' : ''}"><b>${esc(r.name)}</b><span>${esc(r.focus)}</span>${i === ni ? '<em>siguiente</em>' : ''}</div>`).join('')}<p class="hint">Pesos y series, en Symmetry. Cambia la rotación y las metas en Ajustes.</p></section>`);
+  h += challengesSection(t);
   // hábitos con historial
   const H = st().habits;
   h += `<div class="sec-t">Hábitos</div>`;
@@ -345,6 +373,7 @@ function viewHab(){
     return `<section class="card"><div class="hrow" style="padding:0"><button class="tile" style="background:var(--card2);border:0" data-act="edithabit" data-id="${esc(hb.id)}">${esc(hb.emoji)}</button><button class="mid hname" data-act="edithabit" data-id="${esc(hb.id)}"><b>${esc(hb.name)}</b><small>${sk ? `🔥 ${sk} día${sk === 1 ? '' : 's'} seguido${sk === 1 ? '' : 's'}` : 'Sin racha todavía'}</small></button>${habitControl(hb, t)}</div><div class="hdots">${dots}</div></section>`;
   }).join('');
   h += `<button class="btn soft block" data-act="newhabit" style="margin-top:4px">+ Nuevo hábito</button>`;
+  h += `<button class="btn soft block" data-act="review" data-ws="${weekStart(t)}" style="margin-top:8px">🗓️ Repaso de esta semana</button>`;
   return h;
 }
 
@@ -442,7 +471,9 @@ function openAdd(){
     <button data-act="newev" data-date="${S.tab === 'cal' && S.calMode === 'month' ? S.sel : todayStr()}"><span>📅</span><b>Evento</b><small>Plan, cita, clase, partido…</small></button>
     <button data-act="newexam" data-k="examen"><span>📝</span><b>Examen</b><small>Con cuenta atrás y plan de estudio</small></button>
     <button data-act="newexam" data-k="entrega"><span>📤</span><b>Entrega</b><small>Trabajo o presentación</small></button>
-    <button data-act="newhabit"><span>✅</span><b>Hábito</b><small>Algo que quieres hacer cada día</small></button></div>`);
+    <button data-act="newhabit"><span>✅</span><b>Hábito</b><small>Algo que quieres hacer cada día</small></button>
+    <button data-act="newchal"><span>🏆</span><b>Reto</b><small>7 a 30 días seguidos, con medalla</small></button>
+    <button data-act="newoff"><span>🌴</span><b>Vacaciones</b><small>O un festivo: sin trabajo esos días</small></button></div>`);
 }
 
 /* ---- evento ---- */
@@ -582,6 +613,10 @@ function openSettings(){
     <div class="field" style="margin-top:12px">Días de trabajo<div class="wdpick" id="sWd">${WD.map((x, i) => `<button class="${w.days.includes(i) ? 'on' : ''}" data-act="wdp" data-i="${i}">${x}</button>`).join('')}</div></div>
     <div class="field" style="margin-top:12px">Teletrabajo normalmente<div class="wdpick" id="sWr">${WD.map((x, i) => `<button class="${w.remote.includes(i) ? 'on' : ''}" data-act="wdp" data-i="${i}">${x}</button>`).join('')}</div></div>
     <p class="hint">Si una semana cambia, toca el día en Hoy o en el Calendario: oficina → teletrabajo → libre.</p>
+    <div class="sec-t" style="margin:20px 0 8px">🌴 Vacaciones y festivos</div>
+    <div id="offList">${offList()}</div>
+    <button class="btn soft block" data-act="newoff" style="margin-top:8px">+ Añadir vacaciones o festivo</button>
+    <p class="hint">Esos días no cuentan como trabajo y el plan de estudio pone los bloques de S–D.</p>
     <div class="sec-t" style="margin:20px 0 8px">🏋️ Deporte</div>
     <label class="field">Tu rotación (un día por línea: nombre: músculos)<textarea class="ta" id="sRot" rows="5">${esc(g.rotation.map(r => r.name + (r.focus ? ': ' + r.focus : '')).join('\n'))}</textarea></label>
     <div class="g2" style="margin-top:12px"><label class="field">Gym por semana<select id="sGg">${[1,2,3,4,5,6,7].map(v => `<option ${v === g.goalGym ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label class="field">Cardio por semana<select id="sGc">${[0,1,2,3,4,5,6,7].map(v => `<option ${v === g.goalCardio ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
@@ -603,6 +638,165 @@ function saveSettings(){
     Object.assign(st().gym, {rotation: rot, goalGym: +$('#sGg').value, goalCardio: +$('#sGc').value});
   }, 'Ajustes guardados');
   closeSheet();
+}
+
+/* ---- vacaciones y festivos ---- */
+function offRange(o){ const to = o.to || o.from; return o.from === to ? cap(dShort(o.from)) : `${cap(fmt(o.from, {day:'numeric', month:'short'}))} – ${fmt(to, {day:'numeric', month:'short'})} · ${dayDiff(o.from, to) + 1} días`; }
+function offList(){
+  const t = todayStr(), l = D.off.filter(o => (o.to || o.from) >= t).sort((a, b) => a.from < b.from ? -1 : 1);
+  if (!l.length) return '<p class="hint" style="margin:0">Nada apuntado.</p>';
+  return l.map(o => `<button class="list-row offr" data-act="editoff" data-id="${esc(o.id)}"><span class="tile" style="background:var(--card2)">${WORK_EMO[o.kind]}</span><span class="mid"><b>${esc(o.name || WORK_TXT[o.kind])}</b><small>${esc(offRange(o))}</small></span>${IC.chev}</button>`).join('');
+}
+function openOff(o, back){
+  const x = o || {id:'', kind:'vac', from: todayStr(), to:'', name:''};
+  F = {kind:'off', id:x.id, k:x.kind, back};
+  openSheet(o ? 'Editar' : 'Vacaciones o festivo', `
+    <div class="seg" style="margin-bottom:12px"><button class="${x.kind === 'vac' ? 'on' : ''}" data-act="offkind" data-k="vac">🌴 Vacaciones</button><button class="${x.kind === 'fest' ? 'on' : ''}" data-act="offkind" data-k="fest">🎉 Festivo</button></div>
+    <div class="g2"><label class="field">Desde<input type="date" id="oFrom" value="${esc(x.from)}"></label><label class="field">Hasta (si son varios días)<input type="date" id="oTo" value="${esc(x.to || '')}"></label></div>
+    <label class="field" style="margin-top:12px">Nombre (opcional)<input id="oName" value="${esc(x.name || '')}" maxlength="40" placeholder="Navidad, puente, viaje…" autocomplete="off"></label>
+    <p class="hint">Esos días no cuentan como trabajo (aunque caigan entre semana) y estudias con los bloques de fin de semana.</p>
+    <div class="rowb" style="margin-top:18px">${o ? '<button class="btn danger" data-act="deloff">Eliminar</button>' : ''}<button class="btn" data-act="saveoff">Guardar</button></div>`);
+}
+function saveOff(){
+  const from = $('#oFrom').value, to = $('#oTo').value, name = $('#oName').value.trim().slice(0, 40);
+  if (!isDate(from)){ shakeEl('#oFrom'); return; }
+  if (to && (!isDate(to) || to < from)){ shakeEl('#oTo'); toast('“Hasta” tiene que ser después de “Desde”'); return; }
+  if (to && dayDiff(from, to) > 120){ shakeEl('#oTo'); toast('Como mucho 4 meses seguidos'); return; }
+  const id = F.id || uid(), k = F.k, back = F.back, n = to && to > from ? dayDiff(from, to) + 1 : 1;
+  change(() => {
+    let o = D.off.find(x => x.id === id); if (!o){ o = {id}; D.off.push(o); }
+    Object.assign(o, {kind: k, from, to: to && to > from ? to : undefined, name: name || undefined});
+    // lo que hubieras cambiado a mano esos días deja paso a las vacaciones
+    for (let d = from; d <= (o.to || from); d = addDays(d, 1)) delete D.work[d];
+  }, `${WORK_EMO[k]} ${name || WORK_TXT[k]} · ${n} día${n === 1 ? '' : 's'}`);
+  closeSheet(); if (back) setTimeout(openSettings, 0);
+}
+
+/* ---- retos ---- */
+const CTPL = [
+  {name:'Beber 2 L de agua', emoji:'💧', days:30, link:'agua'},
+  {name:'Dormir 7 h', emoji:'😴', days:21, link:'sueno'},
+  {name:'Sin azúcar', emoji:'🍬', days:30},
+  {name:'Leer cada día', emoji:'📖', days:21},
+  {name:'Sin móvil en la cama', emoji:'📵', days:14},
+  {name:'Estudiar cada día', emoji:'🧠', days:14},
+  {name:'Sin comida rápida', emoji:'🍔', days:30},
+  {name:'10.000 pasos', emoji:'👟', days:7},
+];
+// ¿se cumplió el reto ese día? Si va unido a un hábito, lo dice el hábito; si no, lo marcas tú
+function chalDone(c){ const h = c.link && habitById(c.link); return h ? ds => habitDone(h, (D.hlog[ds] || {})[h.id]) : ds => c.log.includes(ds); }
+const chalStats = c => challengeStats(c, chalDone(c), todayStr());
+function chalGrid(c){
+  const t = todayStr(), done = chalDone(c), cells = [];
+  for (let i = 0; i < c.days; i++){
+    const d = addDays(c.start, i), on = d <= t && done(d), fut = d > t, miss = d < t && !on;
+    const cls = `${on ? 'on' : ''} ${fut ? 'fut' : ''} ${miss ? 'miss' : ''} ${d === t ? 'tod' : ''}`;
+    cells.push(c.link || fut ? `<span class="${cls}">${on ? '✓' : i + 1}</span>` : `<button class="${cls}" data-act="chday" data-id="${esc(c.id)}" data-date="${d}">${on ? '✓' : i + 1}</button>`);
+  }
+  return `<div class="cgrid">${cells.join('')}</div>`;
+}
+function chalCard(c, full){
+  const s = chalStats(c), t = todayStr(), done = chalDone(c)(t), h = c.link && habitById(c.link);
+  const pct = Math.round(s.done / c.days * 100);
+  const head = `<div class="chh"><span class="tile" style="background:var(--card2)">${esc(c.emoji)}</span><button class="mid hname" data-act="editchal" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><small>${s.status === 'upcoming' ? `Empieza ${dRel(c.start).toLowerCase()}` : s.status === 'finished' ? `Terminado · ${s.done}/${c.days} días` : `Día ${s.elapsed} de ${c.days}${s.streak ? ` · 🔥 ${s.streak}` : ''}`}</small></button>`;
+  const right = s.medal ? `<span class="medal">${MEDAL[s.medal]}</span>` : s.status === 'active' ? (h ? `<span class="cauto ${done ? 'on' : ''}">${done ? '✓ Hoy' : 'Con ' + esc(h.name)}</span>` : `<button class="hchk ${done ? 'on' : ''}" data-act="chday" data-id="${esc(c.id)}" data-date="${t}" aria-label="Hecho hoy">${done ? IC.check : ''}</button>`) : '';
+  return `<section class="card chal">${head}${right}</div>
+    <div class="bar" style="margin-top:12px"><i style="width:${pct}%;--c:var(--acc)"></i></div>
+    ${full ? chalGrid(c) : ''}
+    ${full && s.status !== 'upcoming' ? `<p class="hint">${s.medal ? `${MEDAL[s.medal]} Medalla de ${MEDAL_TXT[s.medal].toLowerCase()}. Mejor racha: ${s.best} días.` : s.status === 'finished' ? `Sin medalla esta vez (hacía falta el 60 %). Mejor racha: ${s.best} días.` : s.reachable ? `Si no fallas más: ${MEDAL[s.reachable]} ${MEDAL_TXT[s.reachable].toLowerCase()}. ${s.left ? `Quedan ${s.left} día${s.left === 1 ? '' : 's'}.` : 'Hoy es el último día.'}` : 'Ya no llegas a medalla, pero cada día cuenta.'}${h ? ` Se marca solo con el hábito ${esc(h.emoji)} ${esc(h.name)}.` : ''}</p>` : ''}
+  </section>`;
+}
+function challengesCard(t){
+  const act = D.challenges.filter(c => chalStats(c).status === 'active');
+  if (!act.length) return '';
+  return `<div class="sec-t">🏆 Retos</div>` + act.map(c => chalCard(c, false)).join('');
+}
+function challengesSection(t){
+  const all = D.challenges.map(c => ({c, s: chalStats(c)}));
+  const act = all.filter(x => x.s.status !== 'finished').sort((a, b) => a.c.start < b.c.start ? -1 : 1), fin = all.filter(x => x.s.status === 'finished').sort((a, b) => a.s.end < b.s.end ? 1 : -1);
+  const med = {oro:0, plata:0, bronce:0}; all.forEach(x => { if (x.s.medal) med[x.s.medal]++; });
+  let h = `<div class="sec-t">🏆 Retos</div>`;
+  h += act.length ? act.map(x => chalCard(x.c, true)).join('') : `<section class="card"><p class="hint" style="margin:0">Un reto es algo que haces cada día durante 7 a 30 días. Si lo completas, te llevas medalla: 🥇 todos los días, 🥈 el 80 %, 🥉 el 60 %.</p></section>`;
+  h += `<button class="btn soft block" data-act="newchal" style="margin:-2px 0 6px">+ Nuevo reto</button>`;
+  if (fin.length) h += `<section class="card"><div class="ch"><h3>Medallero</h3><span class="sub">🥇 ${med.oro} · 🥈 ${med.plata} · 🥉 ${med.bronce}</span></div>${fin.slice(0, 12).map(x => `<button class="list-row" data-act="editchal" data-id="${esc(x.c.id)}"><span class="tile" style="background:var(--card2)">${esc(x.c.emoji)}</span><span class="mid"><b>${esc(x.c.name)}</b><small>${x.s.done}/${x.c.days} días · ${esc(cap(fmt(x.s.end, {day:'numeric', month:'short'})))}</small></span><span class="medal">${x.s.medal ? MEDAL[x.s.medal] : '—'}</span></button>`).join('')}</section>`;
+  return h;
+}
+function openChallenge(c){
+  const x = c || {id:'', name:'', emoji:'🏆', days:30, start: todayStr(), link:'', log:[]};
+  F = {kind:'chal', id:x.id, days:x.days, link:x.link || ''};
+  const H = st().habits;
+  openSheet(c ? 'Reto' : 'Nuevo reto', `
+    ${c ? chalGrid(c) + '<p class="hint" style="margin-bottom:14px">' + (c.link ? 'Se marca solo con el hábito.' : 'Toca un día para marcarlo o desmarcarlo.') + '</p>' : `<div class="sec-t" style="margin-top:0">Ideas</div><div class="chips" style="margin:0 -16px 12px">${CTPL.map((t, i) => `<button class="fc" data-act="ctpl" data-i="${i}">${t.emoji} ${esc(t.name)}</button>`).join('')}</div>`}
+    <div class="g2" style="grid-template-columns:76px 1fr"><label class="field">Icono<input id="cEmoji" value="${esc(x.emoji)}" style="text-align:center;font-size:20px" autocomplete="off"></label><label class="field">Reto<input id="cName" value="${esc(x.name)}" maxlength="40" placeholder="Sin azúcar" autocomplete="off"></label></div>
+    <div class="sec-t" style="margin:14px 0 6px">Duración</div>
+    <div class="seg">${[7,14,21,30].map(n => `<button class="${n === x.days ? 'on' : ''}" data-act="cdays" data-n="${n}">${n} días</button>`).join('')}</div>
+    <div class="g2" style="margin-top:12px"><label class="field">Empieza<input type="date" id="cStart" value="${esc(x.start)}"></label>
+    <label class="field">Se cumple con<select id="cLink"><option value="">Lo marco yo</option>${H.map(h => `<option value="${esc(h.id)}" ${h.id === x.link ? 'selected' : ''}>${esc(h.emoji)} ${esc(h.name)}</option>`).join('')}</select></label></div>
+    <p class="hint">Si lo unes a un hábito (agua, sueño…), el día cuenta solo cuando cumples ese hábito.</p>
+    <div class="rowb" style="margin-top:18px">${c ? '<button class="btn danger" data-act="delchal">Eliminar</button>' : ''}<button class="btn" data-act="savechal">${c ? 'Guardar' : 'Empezar reto'}</button></div>`);
+  F.refresh = () => { const cur = D.challenges.find(y => y.id === F.id); if (cur){ const sc = $('#sw .bd') && $('#sw .bd').scrollTop; openChallenge(cur); if ($('#sw .bd')) $('#sw .bd').scrollTop = sc || 0; } };
+}
+function saveChallenge(){
+  const name = $('#cName').value.trim(), emoji = oneEmoji($('#cEmoji').value) || '🏆', start = $('#cStart').value, link = $('#cLink').value;
+  if (!name){ shakeEl('#cName'); return; }
+  if (!isDate(start)){ shakeEl('#cStart'); return; }
+  const id = F.id, days = F.days || 30;
+  change(() => {
+    const c = id && D.challenges.find(x => x.id === id);
+    if (c) Object.assign(c, {name, emoji, start, days, link: link || undefined});
+    else D.challenges.push({id: uid(), name, emoji, start, days, link: link || undefined, log: []});
+  }, id ? 'Reto guardado' : `${emoji} ¡Reto en marcha! ${days} días`);
+  closeSheet();
+}
+
+/* ---- repaso semanal ---- */
+// Domingo: repaso de esta semana. Lunes: el de la semana pasada, si no lo hiciste.
+function reviewWeek(){
+  const t = todayStr(), wd = weekday(t);
+  if (wd === 6) return weekStart(t);
+  if (wd === 0){ const ws = addDays(weekStart(t), -7); return ws; }
+  return null;
+}
+function reviewPrompt(){
+  const ws = reviewWeek(); if (!ws || (D.reviews[ws] && D.reviews[ws].seen)) return '';
+  return `<button class="card rvp" data-act="review" data-ws="${ws}"><span class="rvi">🗓️</span><span class="mid"><b>Tu repaso de la semana</b><small>${weekday(todayStr()) === 6 ? 'Domingo: mira cómo ha ido y prepara la siguiente' : 'Aún no has repasado la semana pasada'}</small></span>${IC.chev}</button>`;
+}
+function weekLabel(ws){ const e = addDays(ws, 6); return ws.slice(0, 7) === e.slice(0, 7) ? `${+ws.slice(8)}–${+e.slice(8)} de ${fmt(e, {month:'long'})}` : `${fmt(ws, {day:'numeric', month:'short'})} – ${fmt(e, {day:'numeric', month:'short'})}`; }
+function weekSummary(ws){
+  const we = addDays(ws, 6), t = todayStr(), days = [];
+  for (let i = 0; i < 7; i++) days.push(addDays(ws, i));
+  const g = st().gym, wc = weekCounts(D.gym, ws);
+  const topics = []; D.exams.forEach(x => (x.topics || []).forEach(tp => { if (tp.done && tp.doneAt >= ws && tp.doneAt <= we) topics.push({x, tp}); }));
+  const work = {office:0, remote:0, vac:0, fest:0, off:0}; days.forEach(d => { const w = wstat(d); if (w) work[w]++; });
+  const habits = st().habits.map(h => ({h, n: days.filter(d => d <= t && habitDone(h, (D.hlog[d] || {})[h.id])).length, dots: days.map(d => d <= t && habitDone(h, (D.hlog[d] || {})[h.id]))}));
+  const chals = D.challenges.filter(c => c.start <= we && addDays(c.start, c.days - 1) >= ws).map(c => { const f = chalDone(c), inR = days.filter(d => d >= c.start && d <= addDays(c.start, c.days - 1) && d <= t); return {c, n: inR.filter(f).length, of: inR.length, s: chalStats(c)}; });
+  const nws = addDays(ws, 7), nwe = addDays(nws, 6), p = plan();
+  const nextExams = D.exams.filter(x => x.date >= nws && x.date <= nwe).sort((a, b) => a.date < b.date ? -1 : 1);
+  let nextBlocks = 0; for (let d = nws; d <= nwe; d = addDays(d, 1)) nextBlocks += (p.days[d] || []).length;
+  let nextEvents = 0; for (let d = nws; d <= nwe; d = addDays(d, 1)) nextEvents += eventsOn(D.events, d).length;
+  const nextOff = D.off.filter(o => o.from <= nwe && (o.to || o.from) >= nws);
+  return {we, wc, g, topics, work, habits, chals, nws, nextExams, nextBlocks, nextEvents, nextOff};
+}
+function openReview(ws){
+  F = {kind:'review', ws};
+  const s = weekSummary(ws), prev = D.reviews[addDays(ws, -7)], cur = D.reviews[ws] || {};
+  const ok = (v, goal) => goal && v >= goal ? '<em class="ok">✓ meta</em>' : '';
+  const stat = (n, l, extra) => `<div><b class="tn">${n}</b><span>${l}</span>${extra || ''}</div>`;
+  const hab = s.habits.map(x => `<div class="rvh"><span>${esc(x.h.emoji)} ${esc(x.h.name)}</span><span class="rvd">${x.dots.map(o => `<i class="${o ? 'on' : ''}"></i>`).join('')}</span><b>${x.n}/7</b></div>`).join('');
+  const workTxt = [['office', 'oficina'], ['remote', 'teletrabajo'], ['vac', 'vacaciones'], ['fest', 'festivo'], ['off', 'libre']].filter(([k]) => s.work[k]).map(([k, l]) => `${WORK_EMO[k]} ${s.work[k]} ${l}`).join(' · ');
+  openSheet(`Repaso · ${esc(weekLabel(ws))}`, `
+    ${prev && prev.note ? `<div class="rvprev"><small>La semana pasada te propusiste</small><b>“${esc(prev.note)}”</b></div>` : ''}
+    <div class="sec-t" style="margin-top:0">🏋️ Deporte</div>
+    <div class="rvg">${stat(s.wc.gym + '/' + s.g.goalGym, 'gym', ok(s.wc.gym, s.g.goalGym))}${stat(s.wc.run + '/' + s.g.goalCardio, 'cardio', ok(s.wc.run, s.g.goalCardio))}${stat(s.wc.padel, 'pádel')}</div>
+    <div class="sec-t">📚 Estudio</div>
+    ${s.topics.length ? `<p class="rvt"><b>${s.topics.length} tema${s.topics.length === 1 ? '' : 's'}</b> estudiado${s.topics.length === 1 ? '' : 's'}: ${esc([...new Set(s.topics.map(o => short(o.x.subject)))].join(', '))}</p>` : '<p class="rvt">Ningún tema marcado esta semana.</p>'}
+    ${s.habits.length ? `<div class="sec-t">✅ Hábitos</div>${hab}` : ''}
+    ${s.chals.length ? `<div class="sec-t">🏆 Retos</div>${s.chals.map(o => `<div class="rvh"><span>${esc(o.c.emoji)} ${esc(o.c.name)}</span><b>${o.n}/${o.of} días</b>${o.s.medal ? `<span>${MEDAL[o.s.medal]}</span>` : ''}</div>`).join('')}` : ''}
+    ${workTxt ? `<div class="sec-t">💼 Trabajo</div><p class="rvt">${workTxt}</p>` : ''}
+    <div class="sec-t">🔜 La semana que viene</div>
+    <p class="rvt">${s.nextExams.length ? s.nextExams.map(x => `${x.kind === 'entrega' ? '📤' : '📝'} <b>${esc(x.subject)}</b> · ${esc(fmt(x.date, {weekday:'long'}))}${x.time ? ' ' + hm(x.time) : ''}`).join('<br>') + '<br>' : ''}📚 ${s.nextBlocks} bloque${s.nextBlocks === 1 ? '' : 's'} de estudio · 📅 ${s.nextEvents} evento${s.nextEvents === 1 ? '' : 's'}${s.nextOff.length ? '<br>' + s.nextOff.map(o => `${WORK_EMO[o.kind]} ${esc(o.name || WORK_TXT[o.kind])}`).join(' · ') : ''}</p>
+    <label class="field" style="margin-top:16px">Una cosa para la semana que viene<input id="rvNote" value="${esc(cur.note || '')}" maxlength="300" placeholder="Ir al gym antes de estudiar, no saltarme el agua…" autocomplete="off"></label>
+    <button class="btn block" data-act="savereview" style="margin-top:14px">Hecho</button>`);
 }
 
 /* ---- copia de seguridad ---- */
@@ -654,9 +848,9 @@ document.addEventListener('click', async e => {
     case 'wdp': el.classList.toggle('on'); break;
     // trabajo
     case 'worktoggle': {
-      const d = el.dataset.date, cur = wstat(d), base = workStatus(st().work, {}, d);
-      const nx = cur ? NEXT_WORK[cur] : 'office';
-      change(() => { if (nx === base) delete D.work[d]; else D.work[d] = nx; }, `${dRel(d)}: ${WORK_TXT[nx]}`);
+      const d = el.dataset.date, cur = wstat(d), base = wbase(d);
+      const nx = nextWork(cur, base);
+      change(() => { if (nx === base) delete D.work[d]; else D.work[d] = nx; }, `${dRel(d)}: ${nx ? wLabel(nx, d) : 'sin trabajo'}`);
       vib(); break;
     }
     // calendario
@@ -689,7 +883,7 @@ document.addEventListener('click', async e => {
       // si estás editando el examen, guarda primero lo escrito
       if (F && F.kind === 'exam' && $('#xSub')){ if (!saveExam(true)) break; }
       const nv = !t.done;
-      change(() => { const xx = examById(el.dataset.ex), tt = xx && xx.topics.find(y => y.id === el.dataset.id); if (tt) tt.done = nv; }, nv ? `✓ ${t.name}` : `Pendiente: ${t.name}`);
+      change(() => { const xx = examById(el.dataset.ex), tt = xx && xx.topics.find(y => y.id === el.dataset.id); if (tt){ tt.done = nv; if (nv) tt.doneAt = todayStr(); else delete tt.doneAt; } }, nv ? `✓ ${t.name}` : `Pendiente: ${t.name}`);
       vib(); if (F && F.refresh) F.refresh(); break;
     }
     case 'studyday': openStudyDay(el.dataset.date); break;
@@ -721,6 +915,36 @@ document.addEventListener('click', async e => {
     case 'htpl': { const t = HTPL[+el.dataset.i]; $('#hName').value = t.name; $('#hEmoji').value = t.emoji; F.type = t.type; document.querySelectorAll('[data-act=htype]').forEach(b => b.classList.toggle('on', b.dataset.t === t.type)); $('#hGoalW').hidden = t.type === 'check'; if (t.type !== 'check'){ $('#hGoal').value = String(t.goal).replace('.', ','); $('#hUnit').value = t.unit || ''; $('#hStep').value = String(t.step || 1).replace('.', ','); } break; }
     case 'savehabit': saveHabit(); break;
     case 'delhabit': if (armed(el, '¿Seguro?')){ const id = F.id, n0 = (habitById(id) || {}).name; change(() => { st().habits = st().habits.filter(h => h.id !== id); }, `Eliminado: ${n0}`); closeSheet(); } break;
+    case 'icsall': {
+      const up = upcoming(); if (!up.length) break;
+      sendIcs(up.map(x => ({uid: x.id, title: `${x.kind === 'entrega' ? 'Entrega' : 'Examen'}: ${x.subject}`, date: x.date, start: x.time, place: x.place, alarms: x.time ? [1440, 120] : [720]})), 'Exámenes');
+      break;
+    }
+    // vacaciones y festivos
+    case 'newoff': if (F && F.kind === 'add') closeSheet(); openOff(null, F && F.kind === 'settings'); break;
+    case 'editoff': { const o = D.off.find(x => x.id === el.dataset.id); if (o) openOff(o, F && F.kind === 'settings'); break; }
+    case 'offkind': F.k = el.dataset.k; document.querySelectorAll('[data-act=offkind]').forEach(b => b.classList.toggle('on', b === el)); break;
+    case 'saveoff': saveOff(); break;
+    case 'deloff': if (armed(el, '¿Seguro?')){ const id = F.id, back = F.back; change(() => { D.off = D.off.filter(x => x.id !== id); }, 'Eliminado'); closeSheet(); if (back) setTimeout(openSettings, 0); } break;
+    // retos
+    case 'newchal': if (F && F.kind === 'add') closeSheet(); openChallenge(null); break;
+    case 'editchal': { const c = D.challenges.find(x => x.id === el.dataset.id); if (c) openChallenge(c); break; }
+    case 'ctpl': { const t = CTPL[+el.dataset.i]; $('#cName').value = t.name; $('#cEmoji').value = t.emoji; F.days = t.days; F.link = t.link && habitById(t.link) ? t.link : ''; document.querySelectorAll('[data-act=cdays]').forEach(b => b.classList.toggle('on', +b.dataset.n === F.days)); $('#cLink').value = F.link; break; }
+    case 'cdays': F.days = +el.dataset.n; document.querySelectorAll('[data-act=cdays]').forEach(b => b.classList.toggle('on', b === el)); break;
+    case 'savechal': saveChallenge(); break;
+    case 'delchal': if (armed(el, '¿Seguro?')){ const id = F.id; change(() => { D.challenges = D.challenges.filter(x => x.id !== id); }, 'Reto eliminado'); closeSheet(); } break;
+    case 'chday': {
+      const c = D.challenges.find(x => x.id === el.dataset.id), d = el.dataset.date; if (!c || c.link || d > today || d < c.start) break;
+      const was = c.log.includes(d), before = challengeStats(c, x => c.log.includes(x), today);
+      change(() => { const cc = D.challenges.find(x => x.id === c.id); cc.log = was ? cc.log.filter(x => x !== d) : [...cc.log, d]; }, '', false);
+      const after = challengeStats(c, x => D.challenges.find(y => y.id === c.id).log.includes(x), today);
+      if (!was && after.medal && !before.medal) toast(`${MEDAL[after.medal]} ¡Reto completado! Medalla de ${MEDAL_TXT[after.medal].toLowerCase()}`);
+      else if (!was) toast(`${c.emoji} Día ${after.done} de ${c.days}${after.streak > 1 ? ` · 🔥 ${after.streak} seguidos` : ''}`);
+      vib(); if (F && F.refresh) F.refresh(); break;
+    }
+    // repaso semanal
+    case 'review': openReview(el.dataset.ws); break;
+    case 'savereview': { const ws = F.ws, note = $('#rvNote').value.trim().slice(0, 300); change(() => { D.reviews[ws] = {note: note || undefined, seen: true}; }, 'Repaso guardado', false); closeSheet(); break; }
     // copia
     case 'backup': openBackup(); break;
     case 'bkfile': { const blob = new Blob([backupJson()], {type:'application/json'}); const u = URL.createObjectURL(blob); const l = document.createElement('a'); l.href = u; l.download = `focus-copia-${today}.json`; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); markBackup(); toast('Copia descargada'); break; }
@@ -745,7 +969,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && open){ closeSheet(); return; }
   if (e.key === 'Enter' && open && e.target.tagName === 'INPUT' && F){
     e.preventDefault();
-    if (F.kind === 'event') saveEvent(); else if (F.kind === 'exam'){ if (saveExam()) closeSheet(); } else if (F.kind === 'habit') saveHabit();
+    if (F.kind === 'event') saveEvent(); else if (F.kind === 'exam'){ if (saveExam()) closeSheet(); } else if (F.kind === 'habit') saveHabit(); else if (F.kind === 'off') saveOff(); else if (F.kind === 'chal') saveChallenge();
   }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.grade) e.target.blur();
 });
