@@ -99,3 +99,46 @@ test('archivo .ics para el calendario del iPhone', () => {
   assert.match(ics, /DTSTART;VALUE=DATE:20270109\r\nDTEND;VALUE=DATE:20270110/);
   assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
 });
+
+test('vacaciones y festivos: no se trabaja y el ciclo vuelve a ellas', () => {
+  const C = require('../core.js');
+  const work = {days:[0,1,2,3,4], remote:[0,2,4]}, off = [{kind:'vac', from:'2026-12-28', to:'2026-12-31'}, {kind:'fest', from:'2027-01-06'}];
+  assert.equal(C.workStatus(work, {}, '2026-12-28', off), 'vac');
+  assert.equal(C.workStatus(work, {}, '2026-12-31', off), 'vac');
+  assert.equal(C.workStatus(work, {}, '2027-01-04', off), 'remote');
+  assert.equal(C.workStatus(work, {}, '2027-01-06', off), 'fest');
+  assert.equal(C.workStatus(work, {}, '2027-01-02', off), null);            // sábado
+  assert.equal(C.workStatus(work, {'2026-12-29':'office'}, '2026-12-29', off), 'office');
+  assert.equal(C.nextWork('vac', 'vac'), 'office');
+  assert.equal(C.nextWork('remote', 'vac'), 'vac');
+  assert.equal(C.nextWork('off', 'office'), 'office');
+  assert.equal(C.nextWork(null, null), 'office');
+  assert.equal(C.nextWork('remote', null), null);
+});
+
+test('plan de estudio: los días libres llevan los bloques de fin de semana', () => {
+  const C = require('../core.js');
+  const ex = [{id:'a', kind:'examen', date:'2027-01-04', topics: Array.from({length:12}, (_, i) => ({id:'t' + i, name:'T' + i, done:false}))}];
+  const free = new Set(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']);
+  const p = C.studyPlan(ex, {today:'2026-12-28', weekday:1, weekend:3, lead:21, pace:false, free: ds => free.has(ds) || C.weekday(ds) >= 5});
+  assert.equal(p.days['2026-12-28'].length, 3);
+  assert.deepEqual(p.missing, {});
+});
+
+test('retos: racha, medallas y lo que aún se puede conseguir', () => {
+  const C = require('../core.js');
+  const ch = {start:'2026-12-01', days:10};
+  const done = new Set(['2026-12-01','2026-12-02','2026-12-03','2026-12-05','2026-12-06']);
+  let s = C.challengeStats(ch, d => done.has(d), '2026-12-06');
+  assert.equal(s.status, 'active'); assert.equal(s.done, 5); assert.equal(s.streak, 2); assert.equal(s.best, 3); assert.equal(s.medal, null);
+  assert.equal(s.reachable, 'plata');                                     // 5 + 4 restantes = 9 de 10
+  s = C.challengeStats(ch, d => done.has(d), '2026-12-07');                 // hoy sin marcar: la racha sigue viva
+  assert.equal(s.streak, 2);
+  for (const d of ['2026-12-07','2026-12-08','2026-12-09','2026-12-10']) done.add(d);
+  s = C.challengeStats(ch, d => done.has(d), '2026-12-15');
+  assert.equal(s.status, 'finished'); assert.equal(s.done, 9); assert.equal(s.medal, 'plata');
+  done.add('2026-12-04');
+  assert.equal(C.challengeStats(ch, d => done.has(d), '2026-12-10').medal, 'oro');
+  assert.equal(C.challengeStats(ch, () => false, '2026-11-20').status, 'upcoming');
+  assert.equal(C.challengeStats({start:'2026-12-01', days:10}, d => d <= '2026-12-05', '2026-12-15').medal, null); // 50 %
+});
