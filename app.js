@@ -106,7 +106,7 @@ function norm(j){
       id: txt(x.id, 30) || uid(), subject: txt(x.subject, 60) || 'Asignatura', kind: x.kind === 'entrega' ? 'entrega' : 'examen', date: x.date,
       time: isTime(x.time) ? x.time : undefined, place: txt(x.place, 60) || undefined,
       topics: (Array.isArray(x.topics) ? x.topics : []).filter(t => t && typeof t === 'object').slice(0, 80).map(t => ({id: txt(t.id, 30) || uid(), name: txt(t.name, 80) || 'Tema', done: !!t.done, doneAt: t.done && isDate(t.doneAt) ? t.doneAt : undefined})),
-      grade: typeof x.grade === 'number' && isFinite(x.grade) ? Math.min(10, Math.max(0, x.grade)) : undefined, review: x.review === false ? false : undefined})),
+      grade: typeof x.grade === 'number' && isFinite(x.grade) ? Math.min(10, Math.max(0, x.grade)) : undefined, review: x.review === false ? false : undefined, done: isDate(x.done) ? x.done : undefined})),
     events: (Array.isArray(j.events) ? j.events : []).filter(e => e && isDate(e.date)).slice(0, 3000).map(e => ({
       id: txt(e.id, 30) || uid(), title: txt(e.title, 80) || 'Evento', cat: e.cat in CATS ? e.cat : 'personal', date: e.date,
       allDay: !isTime(e.start), start: isTime(e.start) ? e.start : undefined, end: isTime(e.end) ? e.end : undefined,
@@ -136,20 +136,21 @@ const S = {tab:'hoy', calMode:'week', ref: todayStr(), sel: todayStr()};
 const st = () => D.settings;
 const examById = id => D.exams.find(x => x.id === id);
 const habitById = id => st().habits.find(h => h.id === id);
-const plan = () => studyPlan(D.exams, {today: todayStr(), weekday: st().study.weekday, weekend: st().study.weekend, lead: st().study.lead, free: ds => isFreeDay(wstat(ds))});
+const pending = () => D.exams.filter(x => !x.done);
+const plan = () => studyPlan(pending(), {today: todayStr(), weekday: st().study.weekday, weekend: st().study.weekend, lead: st().study.lead, free: ds => isFreeDay(wstat(ds))});
 const topicName = (x, tid) => ((x.topics || []).find(t => t.id === tid) || {}).name || 'Tema';
 const wstat = ds => workStatus(st().work, D.work, ds, D.off);
 const wbase = ds => workStatus(st().work, {}, ds, D.off);
 const offName = ds => { const o = offOn(D.off, ds); return o ? (o.name || (o.kind === 'fest' ? 'Festivo' : 'Vacaciones')) : ''; };
 const wLabel = (w, ds) => (w === 'vac' || w === 'fest') && offName(ds) && offName(ds) !== WORK_TXT[w] ? `${WORK_TXT[w]} · ${offName(ds)}` : WORK_TXT[w];
-const upcoming = () => D.exams.filter(x => daysUntil(x.date) >= 0).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || '99') < (b.time || '99') ? -1 : 1);
+const upcoming = () => pending().filter(x => daysUntil(x.date) >= 0).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || '99') < (b.time || '99') ? -1 : 1);
 
 /* =================== agenda de un día =================== */
 // Todo lo que hay un día, ordenado: trabajo, exámenes/entregas y eventos
 function dayItems(ds){
   const out = [], w = wstat(ds), W = st().work;
   if (w === 'office' || w === 'remote') out.push({k:'work', time: W.start, end: W.end, title: w === 'office' ? 'Trabajo en la oficina' : 'Teletrabajo', cat:'trabajo', emoji: WORK_EMO[w]});
-  for (const x of D.exams) if (x.date === ds) out.push({k:'exam', id:x.id, time:x.time, title:(x.kind === 'entrega' ? 'Entrega: ' : 'Examen: ') + x.subject, cat:'carrera', emoji: x.kind === 'entrega' ? '📤' : '📝', place:x.place});
+  for (const x of D.exams) if (x.date === ds && !x.done) out.push({k:'exam', id:x.id, time:x.time, title:(x.kind === 'entrega' ? 'Entrega: ' : 'Examen: ') + x.subject, cat:'carrera', emoji: x.kind === 'entrega' ? '📤' : '📝', place:x.place});
   for (const e of eventsOn(D.events, ds)) out.push({k:'event', id:e.id, time:e.start, end:e.end, title:e.title, cat:e.cat, emoji:CATS[e.cat].emoji, place:e.place, done:(e.done || []).includes(ds), repeat:e.repeat});
   return out.sort((a, b) => (toMin(a.time) ?? -1) - (toMin(b.time) ?? -1));
 }
@@ -315,13 +316,14 @@ function viewCal(){
 /* ---- Estudios ---- */
 function examCard(x){
   const n = daysUntil(x.date), tt = x.topics || [], done = tt.filter(t => t.done).length, pctv = tt.length ? Math.round(done / tt.length * 100) : 0;
-  return `<button class="exam" data-act="editexam" data-id="${esc(x.id)}">
+  return `<div class="exam" role="button" data-act="editexam" data-id="${esc(x.id)}">
     <div class="exl"><b class="tn">${n === 0 ? 'Hoy' : n === 1 ? '1' : n}</b><small>${n === 0 ? '' : n === 1 ? 'día' : 'días'}</small></div>
     <div class="exm"><span class="kind">${x.kind === 'entrega' ? '📤 Entrega' : '📝 Examen'}</span><b>${esc(x.subject)}</b><small>${esc(cap(dShort(x.date)))}${x.time ? ' · ' + hm(x.time) : ''}${x.place ? ' · ' + esc(x.place) : ''}</small>
-      ${tt.length ? `<div class="bar" style="margin-top:8px"><i style="width:${pctv}%;--c:${STUDY_C}"></i></div><small>${done}/${tt.length} temas</small>` : '<small class="warnt">Sin temas: añádelos para el plan de estudio</small>'}</div></button>`;
+      ${tt.length ? `<div class="bar" style="margin-top:8px"><i style="width:${pctv}%;--c:${STUDY_C}"></i></div><small>${done}/${tt.length} temas</small>` : '<small class="warnt">Sin temas: añádelos para el plan de estudio</small>'}</div>
+    <button class="exdone" data-act="exdone" data-id="${esc(x.id)}" aria-label="Marcar como ${doneTxt(x).toLowerCase()}">${IC.check}</button></div>`;
 }
 function viewEst(){
-  const up = upcoming(), past = D.exams.filter(x => daysUntil(x.date) < 0).sort((a, b) => a.date < b.date ? 1 : -1);
+  const up = upcoming(), past = D.exams.filter(x => x.done || daysUntil(x.date) < 0).sort((a, b) => (a.done || a.date) < (b.done || b.date) ? 1 : -1);
   let h = `<div class="rowb" style="margin-bottom:12px"><button class="btn" data-act="newexam" data-k="examen">+ Examen</button><button class="btn soft" data-act="newexam" data-k="entrega">+ Entrega</button></div>`;
   h += `<div class="sec-t" style="margin-top:4px">Próximos</div>`;
   h += up.length ? `<section class="card" style="padding:6px 14px">${up.map(examCard).join('')}</section>${up.length > 1 ? `<button class="btn soft block" data-act="icsall" style="margin:-4px 0 4px">📅 Añadir los ${up.length} al calendario del iPhone</button><p class="hint" style="margin:6px 2px 0">Con aviso el día antes y 2 horas antes de cada uno.</p>` : ''}` : '<div class="empty"><div class="e">🎉</div>No tienes exámenes ni entregas a la vista.</div>';
@@ -342,11 +344,13 @@ function viewEst(){
   // notas
   if (past.length){
     const g = past.filter(x => typeof x.grade === 'number');
-    h += `<div class="sec-t">Notas finales</div><section class="card">${past.map(x => `<div class="grow"><span class="mid"><b>${esc(x.subject)}</b><small>${esc(cap(dShort(x.date)))} · ${x.kind}</small></span><input class="inp gin" inputmode="decimal" data-grade="${esc(x.id)}" value="${typeof x.grade === 'number' ? String(x.grade).replace('.', ',') : ''}" placeholder="Nota"></div>`).join('')}
+    h += `<div class="sec-t">Completados y notas</div><section class="card">${past.map(x => `<div class="grow"><button class="gundo ${x.done ? 'on' : ''}" data-act="exdone" data-id="${esc(x.id)}" aria-label="${x.done ? 'Desmarcar' : 'Marcar como ' + doneTxt(x).toLowerCase()}">${x.done ? IC.check : ''}</button><button class="mid hname" data-act="editexam" data-id="${esc(x.id)}"><b>${esc(x.subject)}</b><small>${x.kind === 'entrega' ? '📤' : '📝'} ${x.done ? `${doneTxt(x)} ${esc(dRel(x.done).toLowerCase())}${x.done < x.date ? ` · era el ${esc(fmt(x.date, {day:'numeric', month:'short'}))}` : ''}` : `${esc(cap(dShort(x.date)))} · ${x.kind}`}</small></button><input class="inp gin" inputmode="decimal" data-grade="${esc(x.id)}" value="${typeof x.grade === 'number' ? String(x.grade).replace('.', ',') : ''}" placeholder="Nota"></div>`).join('')}
+      <p class="hint">Toca ✓ para desmarcar si te equivocaste: vuelve a Próximos y al calendario.</p>
       ${g.length ? `<p class="hint">Media: <b>${(g.reduce((a, x) => a + x.grade, 0) / g.length).toFixed(2).replace('.', ',')}</b> (${g.length} asignatura${g.length === 1 ? '' : 's'})</p>` : ''}</section>`;
   }
   return h;
 }
+const doneTxt = x => x.kind === 'entrega' ? 'Entregada' : 'Hecho';
 const short = s => String(s || '').length > 26 ? String(s).slice(0, 24).trim() + '…' : String(s || '');
 
 /* ---- Hábitos ---- */
@@ -517,7 +521,7 @@ function saveEvent(){
 function openExam(x, kind){
   const e = x || {id:'', subject:'', kind: kind || 'examen', date:'', time:'', place:'', topics:[]};
   F = {kind:'exam', id:e.id, k:e.kind};
-  const past = x && daysUntil(x.date) < 0;
+  const past = x && (x.done || daysUntil(x.date) < 0);
   openSheet(x ? (e.kind === 'entrega' ? 'Entrega' : 'Examen') : (e.kind === 'entrega' ? 'Nueva entrega' : 'Nuevo examen'), `
     <div class="seg" style="margin-bottom:12px"><button class="${e.kind === 'examen' ? 'on' : ''}" data-act="exkind" data-k="examen">📝 Examen</button><button class="${e.kind === 'entrega' ? 'on' : ''}" data-act="exkind" data-k="entrega">📤 Entrega</button></div>
     <label class="field">Asignatura<input id="xSub" value="${esc(e.subject)}" maxlength="60" placeholder="Metodologías ágiles" autocomplete="off"></label>
@@ -527,9 +531,10 @@ function openExam(x, kind){
     ${(e.topics || []).length ? `<div class="tlist">${e.topics.map(t => `<button class="chk ${t.done ? 'on' : ''}" data-act="topic" data-ex="${esc(e.id)}" data-id="${esc(t.id)}"><span class="box">${t.done ? IC.check : ''}</span><span class="mid"><b>${esc(t.name)}</b></span></button>`).join('')}</div>` : ''}
     <p class="hint">La app reparte los temas entre los días que quedan y deja un repaso para el día antes. Marca cada tema cuando lo estudies.</p>
     ${past ? `<label class="field" style="margin-top:12px">Nota final<input id="xGrade" inputmode="decimal" value="${typeof e.grade === 'number' ? String(e.grade).replace('.', ',') : ''}" placeholder="7,5"></label>` : ''}
+    ${x ? `<button class="btn ${x.done ? 'soft' : 'good'} block" data-act="exdone" data-id="${esc(x.id)}" style="margin-top:16px">${x.done ? `↩︎ Desmarcar (${doneTxt(x).toLowerCase()} ${esc(dRel(x.done).toLowerCase())})` : `✓ Marcar como ${doneTxt(x).toLowerCase()}`}</button>${x.done ? '' : `<p class="hint">Desaparece del calendario, de Hoy y del plan de estudio. Lo verás en “Completados y notas”.</p>`}` : ''}
     <div class="rowb" style="margin-top:18px">${x ? '<button class="btn danger" data-act="delexam">Eliminar</button>' : ''}<button class="btn" data-act="saveexam">Guardar</button></div>
-    <button class="btn soft block" data-act="icsexam" style="margin-top:8px">📅 Añadir al calendario del iPhone</button>
-    <p class="hint">Con aviso el día antes y 2 horas antes.</p>`);
+    ${x && x.done ? '' : `<button class="btn soft block" data-act="icsexam" style="margin-top:8px">📅 Añadir al calendario del iPhone</button>
+    <p class="hint">Con aviso el día antes y 2 horas antes.</p>`}`);
   F.refresh = () => { const cur = examById(F.id); if (cur) openExam(cur); };
 }
 function saveExam(silent){
@@ -771,7 +776,7 @@ function weekSummary(ws){
   const habits = st().habits.map(h => ({h, n: days.filter(d => d <= t && habitDone(h, (D.hlog[d] || {})[h.id])).length, dots: days.map(d => d <= t && habitDone(h, (D.hlog[d] || {})[h.id]))}));
   const chals = D.challenges.filter(c => c.start <= we && addDays(c.start, c.days - 1) >= ws).map(c => { const f = chalDone(c), inR = days.filter(d => d >= c.start && d <= addDays(c.start, c.days - 1) && d <= t); return {c, n: inR.filter(f).length, of: inR.length, s: chalStats(c)}; });
   const nws = addDays(ws, 7), nwe = addDays(nws, 6), p = plan();
-  const nextExams = D.exams.filter(x => x.date >= nws && x.date <= nwe).sort((a, b) => a.date < b.date ? -1 : 1);
+  const nextExams = pending().filter(x => x.date >= nws && x.date <= nwe).sort((a, b) => a.date < b.date ? -1 : 1);
   let nextBlocks = 0; for (let d = nws; d <= nwe; d = addDays(d, 1)) nextBlocks += (p.days[d] || []).length;
   let nextEvents = 0; for (let d = nws; d <= nwe; d = addDays(d, 1)) nextEvents += eventsOn(D.events, d).length;
   const nextOff = D.off.filter(o => o.from <= nwe && (o.to || o.from) >= nws);
@@ -869,6 +874,17 @@ document.addEventListener('click', async e => {
     // exámenes
     case 'newexam': if (F && F.kind === 'add') closeSheet(); openExam(null, el.dataset.k); break;
     case 'editexam': { const x = examById(el.dataset.id); if (x) openExam(x); break; }
+    case 'exdone': {
+      const x = examById(el.dataset.id); if (!x) break;
+      const was = !!x.done, id = x.id, inSheet = F && F.kind === 'exam' && F.id === id;
+      // si estás editando, guarda antes lo que hayas cambiado en la ficha
+      if (inSheet && !was && !saveExam(true)) break;
+      change(() => { const y = examById(id); if (was) delete y.done; else y.done = todayStr(); },
+        was ? `${x.subject}: otra vez pendiente` : `✓ ${x.subject}: ${doneTxt(x).toLowerCase()}`);
+      if (!was) vib();
+      if (inSheet){ if (was) openExam(examById(id)); else closeSheet(); }
+      break;
+    }
     case 'exkind': F.k = el.dataset.k; document.querySelectorAll('[data-act=exkind]').forEach(b => b.classList.toggle('on', b === el)); break;
     case 'saveexam': if (saveExam()) closeSheet(); break;
     case 'delexam': if (armed(el, '¿Seguro?')){ const id = F.id, s0 = (examById(id) || {}).subject; change(() => { D.exams = D.exams.filter(x => x.id !== id); }, `Eliminado: ${s0}`); closeSheet(); } break;
